@@ -184,7 +184,7 @@ $('loginForm').addEventListener('submit', e => {
   e.preventDefault();
   auth.signInWithEmailAndPassword($('user').value.trim(), $('pass').value)
     .then(() => loginModal.hide())
-    .catch(() => $('loginError').textContent = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    .catch(err => $('loginError').textContent = 'เข้าไม่ได้: ' + err.code);
 });
 $('logoutBtn').addEventListener('click', () => auth.signOut());
 document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => {
