@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sweet Slice Bakery | ร้านเค้กและเบเกอรี่</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Itim&family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
+<link href="style.css" rel="stylesheet">
+</head>
+<body>
+
+<div class="awning"></div>
+<nav class="navbar sticky-top">
+  <div class="container gap-2">
+    <span class="navbar-brand">🧁 Sweet Slice Bakery</span>
+    <div class="d-flex gap-2 ms-auto">
+      <button class="btn btn-cream" id="cartBtn">🛒 ตะกร้า <span class="badge text-bg-danger" id="cartCount">0</span></button>
+      <button class="btn btn-outline-light" id="adminBtn">🔑 แอดมิน</button>
+      <button class="btn btn-outline-light d-none" id="logoutBtn">ออกจากแอดมิน</button>
+    </div>
+  </div>
+</nav>
+
+<!-- ================= โหมดลูกค้า ================= -->
+<main class="container py-4" id="customerView">
+  <header class="hero mb-4">
+    <div class="hero-icons" aria-hidden="true">🥐 🍰 🥖 🍪 🧁</div>
+    <h1>อบใหม่จากเตาทุกเช้า</h1>
+    <p>เค้กโฮมเมด ขนมอบหอมเนย และเครื่องดื่มแก้วโปรด ส่งถึงหน้าบ้าน</p>
+  </header>
+  <div id="promoList" class="row g-2 mb-3"></div>
+  <h2 class="section-title">เมนูหน้าร้าน</h2>
+  <div class="row g-2 mb-4">
+    <div class="col-md-8"><input type="search" id="search" class="form-control" placeholder="ค้นหาขนมหรือเครื่องดื่ม..." aria-label="ค้นหาเมนู"></div>
+    <div class="col-md-4"><select id="filter" class="form-select" aria-label="กรองตามหมวดหมู่"><option value="">ทุกหมวดหมู่</option></select></div>
+  </div>
+  <div class="row g-3" id="shopList"></div>
+</main>
+
+<!-- ================= โหมดแอดมิน ================= -->
+<main class="container py-4 d-none" id="adminView">
+  <h1 class="section-title">หลังร้าน (แอดมิน)</h1>
+  <ul class="nav nav-pills gap-2 mb-3">
+    <li><button class="nav-link active" data-tab="orders">ออเดอร์ <span class="badge text-bg-danger" id="newCount">0</span></button></li>
+    <li><button class="nav-link" data-tab="menu">เมนู</button></li>
+    <li><button class="nav-link" data-tab="promo">โปรโมชั่น</button></li>
+    <li><button class="nav-link" data-tab="settings">ตั้งค่าร้าน</button></li>
+  </ul>
+
+  <section id="tab-orders"><div id="orderList" class="row g-3"></div></section>
+
+  <section id="tab-menu" class="d-none">
+    <button class="btn btn-main mb-3" id="addBtn">+ เพิ่มเมนู</button>
+    <div class="table-responsive panel">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>รูป</th><th>ชื่อเมนู</th><th>ราคา</th><th>พร้อมขาย</th><th>จัดการ</th></tr></thead>
+        <tbody id="menuRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-promo" class="d-none">
+    <form id="promoForm" class="panel p-3 mb-3 row g-2 mx-0">
+      <div class="col-md-3"><label class="form-label" for="pCode">โค้ดคูปอง</label><input id="pCode" class="form-control" required pattern="[A-Za-z0-9]{3,15}" title="ตัวอังกฤษหรือตัวเลข 3-15 ตัว"></div>
+      <div class="col-md-3"><label class="form-label" for="pType">ประเภทส่วนลด</label><select id="pType" class="form-select"><option value="percent">เปอร์เซ็นต์ (%)</option><option value="baht">จำนวนเงิน (บาท)</option></select></div>
+      <div class="col-md-2"><label class="form-label" for="pValue">ส่วนลด</label><input id="pValue" type="number" min="1" class="form-control" required></div>
+      <div class="col-md-2"><label class="form-label" for="pMin">ยอดขั้นต่ำ</label><input id="pMin" type="number" min="0" value="0" class="form-control" required></div>
+      <div class="col-md-2 d-flex align-items-end"><button class="btn btn-main w-100">บันทึกโปร</button></div>
+    </form>
+    <div id="promoRows"></div>
+  </section>
+
+  <section id="tab-settings" class="d-none">
+    <form id="settingsForm" class="panel p-3 row g-2 mx-0">
+      <div class="col-md-4"><label class="form-label" for="sBase">ค่าส่งเริ่มต้น (บาท)</label><input id="sBase" type="number" min="0" class="form-control" required></div>
+      <div class="col-md-4"><label class="form-label" for="sKm">ค่าส่งต่อกิโลเมตร (บาท)</label><input id="sKm" type="number" min="0" class="form-control" required></div>
+      <div class="col-md-4"><label class="form-label" for="sFlat">ค่าส่งเมื่อไม่ปักหมุด (บาท)</label><input id="sFlat" type="number" min="0" class="form-control" required></div>
+      <div class="col-md-6"><label class="form-label" for="sLat">ละติจูดร้าน</label><input id="sLat" type="number" step="any" min="-90" max="90" class="form-control" required></div>
+      <div class="col-md-6"><label class="form-label" for="sLng">ลองจิจูดร้าน</label><input id="sLng" type="number" step="any" min="-180" max="180" class="form-control" required></div>
+      <div class="col-12"><label class="form-label" for="sBank">ข้อมูลบัญชีรับโอน</label><input id="sBank" class="form-control" required></div>
+      <div class="col-12"><button class="btn btn-main">บันทึกการตั้งค่า</button></div>
+    </form>
+  </section>
+</main>
+
+<footer class="text-center py-3">🥖 Sweet Slice Bakery · อบด้วยใจทุกวัน</footer>
+
+<!-- ตะกร้าและสั่งซื้อ -->
+<div class="modal fade" id="cartModal" tabindex="-1" aria-label="ตะกร้าสินค้า">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">ตะกร้าของคุณ</h5><button class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+      <div class="modal-body">
+        <div id="cartItems"></div>
+        <form id="orderForm">
+          <hr>
+          <div class="row g-2">
+            <div class="col-md-6"><label class="form-label" for="cName">ชื่อผู้รับ</label><input id="cName" class="form-control" required pattern=".*\S.*" maxlength="60"></div>
+            <div class="col-md-6"><label class="form-label" for="cPhone">เบอร์โทร</label><input id="cPhone" type="tel" class="form-control" required pattern="0[0-9]{8,9}" title="ตัวเลข 9-10 หลัก ขึ้นต้นด้วย 0" placeholder="0812345678"></div>
+            <div class="col-12"><label class="form-label" for="cAddress">สถานที่จัดส่ง (พิมพ์ที่อยู่ หรือปักหมุด)</label><textarea id="cAddress" class="form-control" rows="2" maxlength="200"></textarea></div>
+          </div>
+          <div class="d-flex gap-2 my-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="locateBtn">📍 ใช้ตำแหน่งปัจจุบัน</button>
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="clearPin">ลบหมุด</button>
+          </div>
+          <div id="map"></div>
+          <div class="form-text mb-3" id="pinText"></div>
+          <label class="form-label" for="coupon">คูปองส่วนลด</label>
+          <div class="input-group"><input id="coupon" class="form-control" placeholder="กรอกโค้ด"><button type="button" class="btn btn-outline-secondary" id="applyCoupon">ใช้คูปอง</button></div>
+          <div class="form-text mb-3" id="couponText"></div>
+          <div class="mb-2">วิธีชำระเงิน</div>
+          <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="pay" id="payCash" value="เงินสด" checked><label class="form-check-label" for="payCash">เงินสดปลายทาง</label></div>
+          <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="pay" id="payBank" value="เงินโอน"><label class="form-check-label" for="payBank">เงินโอน</label></div>
+          <div class="alert alert-warning mt-2 d-none" id="bankInfo"></div>
+          <div class="summary mt-3" id="totals"></div>
+          <button class="btn btn-main w-100 mt-3">ยืนยันการสั่งซื้อ</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- เข้าสู่ระบบแอดมิน -->
+<div class="modal fade" id="loginModal" tabindex="-1" aria-label="เข้าสู่ระบบแอดมิน">
+  <div class="modal-dialog modal-sm">
+    <form class="modal-content" id="loginForm">
+      <div class="modal-header"><h5 class="modal-title">เข้าสู่ระบบแอดมิน</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+      <div class="modal-body">
+        <label class="form-label" for="user">ชื่อผู้ใช้</label><input id="user" class="form-control mb-2" required autocomplete="username">
+        <label class="form-label" for="pass">รหัสผ่าน</label><input id="pass" type="password" class="form-control" required autocomplete="current-password">
+        <div class="text-danger mt-2" id="loginError"></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-main w-100">เข้าสู่ระบบ</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- เพิ่ม / แก้ไขเมนู -->
+<div class="modal fade" id="formModal" tabindex="-1" aria-label="ฟอร์มเมนู">
+  <div class="modal-dialog">
+    <form class="modal-content" id="form">
+      <div class="modal-header"><h5 class="modal-title" id="formTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button></div>
+      <div class="modal-body">
+        <label class="form-label" for="name">ชื่อเมนู</label><input id="name" class="form-control mb-2" required maxlength="60" pattern=".*\S.*">
+        <label class="form-label" for="category">หมวดหมู่</label><select id="category" class="form-select mb-2" required></select>
+        <label class="form-label" for="price">ราคา (บาท)</label><input id="price" type="number" class="form-control mb-2" min="1" step="1" required>
+        <label class="form-label" for="status">สถานะ</label><select id="status" class="form-select mb-2"><option>พร้อมขาย</option><option>หมด</option></select>
+        <label class="form-label" for="imageFile">รูปจากเครื่อง</label><input id="imageFile" type="file" accept="image/*" class="form-control mb-2">
+        <label class="form-label" for="image">หรือวางลิงก์รูป</label><input id="image" type="url" class="form-control mb-2" placeholder="https://...">
+        <div id="previewBox" class="mb-2 d-none"><img id="preview" class="preview" alt="ตัวอย่างรูปเมนู"><button type="button" class="btn btn-sm btn-outline-danger mt-2" id="removeImage">เอารูปออก</button></div>
+        <label class="form-label" for="detail">รายละเอียด</label><textarea id="detail" class="form-control" rows="2" maxlength="150"></textarea>
+      </div>
+      <div class="modal-footer"><button class="btn btn-main">บันทึก</button></div>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
