@@ -1,5 +1,5 @@
 // ===== ค่าเริ่มต้น =====
-const ADMIN = { user: 'Dark_ken', pass: '123456' };   // ใช้สำหรับงานเรียนเท่านั้น ไม่ปลอดภัยสำหรับร้านจริง
+const db = firebase.firestore(), auth = firebase.auth();
 const CATEGORIES = { 'เค้ก':'🍰', 'เบเกอรี่':'🥐', 'กาแฟ':'☕', 'ชาและนม':'🧋', 'น้ำผลไม้และโซดา':'🍹' };
 const SAMPLE_MENU = [
   { id:1, name:'เค้กสตรอว์เบอร์รี', category:'เค้ก', price:95, status:'พร้อมขาย', image:'', detail:'เนื้อสปันจ์นุ่ม ครีมสด และสตรอว์เบอร์รี' },
@@ -17,26 +17,18 @@ const NEXT = { 'ใหม่':['รับออเดอร์แล้ว','ร
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const baht = n => n.toLocaleString('th-TH') + ' บาท';
-function load(key, fallback) {
-  try { const v = JSON.parse(localStorage.getItem(key)); if (v) return v; } catch (e) {}
-  return JSON.parse(JSON.stringify(fallback));
-}
-function store(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-  catch (e) { alert('บันทึกข้อมูลไม่ได้ (พื้นที่เบราว์เซอร์อาจเต็ม)'); return false; }
-}
+const fail = e => alert('บันทึก/โหลดข้อมูลไม่สำเร็จ: ' + e.message);
+const save = (col, id, data) => db.collection(col).doc(String(id)).set(data).catch(fail);
+const remove = (col, id) => db.collection(col).doc(String(id)).delete().catch(fail);
 const picture = m => m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}">` : CATEGORIES[m.category];
 
-let menu = load('sweetSliceMenu', SAMPLE_MENU);
-let promos = load('sweetSlicePromos', SAMPLE_PROMOS);
-let orders = load('sweetSliceOrders', []);
-let settings = load('sweetSliceSettings', SAMPLE_SETTINGS);
+let menu = [], promos = [], orders = [];
+let settings = { ...SAMPLE_SETTINGS };
 let cart = {};              // { รหัสเมนู: จำนวน }
 let couponCode = '';
 let pin = null, map = null, marker = null;
 let editingId = null, currentImage = '', reading = false;
-let isAdmin = false;
-try { isAdmin = sessionStorage.getItem('sweetSliceAdmin') === '1'; } catch (e) {}
+let isAdmin = false, stopOrders = null;
 
 const cartModal = new bootstrap.Modal($('cartModal'));
 const loginModal = new bootstrap.Modal($('loginModal'));
@@ -162,19 +154,20 @@ $('applyCoupon').addEventListener('click', () => { couponCode = $('coupon').valu
 $('coupon').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('applyCoupon').click(); } });
 document.getElementsByName('pay').forEach(r => r.addEventListener('change', renderCart));
 
-$('orderForm').addEventListener('submit', e => {
+$('orderForm').addEventListener('submit', async e => {
   e.preventDefault();
   const address = $('cAddress').value.trim();
   if (!address && !pin) return alert('กรุณาพิมพ์ที่อยู่หรือปักหมุด');
   const c = calculate();
   if (!c.lines.length) return renderCart();
-  orders = load('sweetSliceOrders', []);
   const order = { id: Date.now(), name:$('cName').value.trim(), phone:$('cPhone').value, address, pin,
     pay: document.querySelector('[name=pay]:checked').value, status:'ใหม่', ...c };
-  orders.unshift(order);
-  if (!store('sweetSliceOrders', orders)) { orders.shift(); return; }
+  const btn = e.target.querySelector('button:not([type])');
+  btn.disabled = true;
+  try { await db.collection('orders').doc(String(order.id)).set(order); }
+  catch (err) { return fail(err); }
+  finally { btn.disabled = false; }
   cart = {}; couponCode = ''; $('orderForm').reset(); setPin(null); cartModal.hide();
-  renderAdmin();
   alert(`สั่งซื้อสำเร็จ! เลขออเดอร์ #${String(order.id).slice(-6)}\nยอดชำระ ${baht(order.total)} (${order.pay})`);
 });
 
@@ -186,18 +179,14 @@ function showMode() {
   $('adminBtn').classList.toggle('d-none', isAdmin);
   $('logoutBtn').classList.toggle('d-none', !isAdmin);
 }
-function setAdmin(value) {
-  isAdmin = value;
-  try { sessionStorage.setItem('sweetSliceAdmin', value ? '1' : ''); } catch (e) {}
-  showMode(); renderShop(); renderCart(); renderAdmin();
-}
 $('adminBtn').addEventListener('click', () => { $('loginForm').reset(); $('loginError').textContent = ''; loginModal.show(); });
 $('loginForm').addEventListener('submit', e => {
   e.preventDefault();
-  if ($('user').value === ADMIN.user && $('pass').value === ADMIN.pass) { loginModal.hide(); setAdmin(true); }
-  else $('loginError').textContent = 'ชื่อหรือรหัสผ่านไม่ถูกต้อง';
+  auth.signInWithEmailAndPassword($('user').value.trim(), $('pass').value)
+    .then(() => loginModal.hide())
+    .catch(() => $('loginError').textContent = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
 });
-$('logoutBtn').addEventListener('click', () => setAdmin(false));
+$('logoutBtn').addEventListener('click', () => auth.signOut());
 document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => {
   document.querySelectorAll('[data-tab]').forEach(b => {
     b.classList.toggle('active', b === btn);
@@ -238,15 +227,10 @@ function renderAdmin() {
       <button class="btn btn-sm btn-outline-danger" data-promo="${i}" data-act="delete">ลบ</button>
     </div>`).join('') || '<p>ยังไม่มีโปรโมชั่น</p>';
 }
-function saveMenu() { store('sweetSliceMenu', menu); renderShop(); renderCart(); renderAdmin(); }
-function savePromos() { store('sweetSlicePromos', promos); renderShop(); renderCart(); renderAdmin(); }
-
 $('orderList').addEventListener('click', e => {
   const b = e.target.closest('[data-order]');
   if (!b || (b.dataset.to === 'ยกเลิก' && !confirm('ยกเลิกออเดอร์นี้?'))) return;
-  orders = load('sweetSliceOrders', []);
-  orders.find(o => o.id === Number(b.dataset.order)).status = b.dataset.to;
-  store('sweetSliceOrders', orders); renderAdmin();
+  db.collection('orders').doc(b.dataset.order).update({ status: b.dataset.to }).catch(fail);
 });
 
 // เมนู: เพิ่ม / แก้ไข / ลบ / เปิดปิดการขาย
@@ -268,12 +252,11 @@ $('addBtn').addEventListener('click', () => openForm(null));
 $('menuRows').addEventListener('click', e => {
   const edit = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
   if (edit) openForm(menu.find(m => m.id === Number(edit.dataset.edit)));
-  if (del && confirm('ลบเมนูนี้ใช่ไหม?')) { menu = menu.filter(m => m.id !== Number(del.dataset.del)); saveMenu(); }
+  if (del && confirm('ลบเมนูนี้ใช่ไหม?')) remove('menu', del.dataset.del);
 });
 $('menuRows').addEventListener('change', e => {
   const id = Number(e.target.dataset.toggleMenu);
-  menu.find(m => m.id === id).status = e.target.checked ? 'พร้อมขาย' : 'หมด';
-  saveMenu();
+  save('menu', id, { ...menu.find(m => m.id === id), status: e.target.checked ? 'พร้อมขาย' : 'หมด' });
 });
 $('imageFile').addEventListener('change', () => {
   const file = $('imageFile').files[0];
@@ -303,9 +286,9 @@ $('form').addEventListener('submit', e => {
   if (reading) return;
   const data = { name:$('name').value.trim(), category:$('category').value, price:Number($('price').value),
     status:$('status').value, image:currentImage, detail:$('detail').value.trim() };
-  if (editingId === null) menu.push({ id:Date.now(), ...data });
-  else menu = menu.map(m => m.id === editingId ? { id:m.id, ...data } : m);
-  saveMenu(); formModal.hide();
+  const id = editingId ?? Date.now();
+  save('menu', id, { id, ...data });
+  formModal.hide();
 });
 
 // โปรโมชั่น (โค้ดซ้ำ = แก้ไขของเดิม)
@@ -313,36 +296,65 @@ $('promoForm').addEventListener('submit', e => {
   e.preventDefault();
   const p = { code:$('pCode').value.toUpperCase(), type:$('pType').value, value:Number($('pValue').value), min:Number($('pMin').value), active:true };
   if (p.type === 'percent' && p.value > 100) return alert('เปอร์เซ็นต์ต้องไม่เกิน 100');
-  promos = promos.filter(x => x.code !== p.code).concat(p);
-  e.target.reset(); savePromos();
+  save('promos', p.code, p);
+  e.target.reset();
 });
 $('promoRows').addEventListener('click', e => {
   const b = e.target.closest('[data-promo]');
   if (!b) return;
   const i = Number(b.dataset.promo);
-  if (b.dataset.act === 'toggle') promos[i].active = !promos[i].active;
-  else if (confirm('ลบโปรโมชั่นนี้?')) promos.splice(i, 1);
-  savePromos();
+  if (b.dataset.act === 'toggle') save('promos', promos[i].code, { ...promos[i], active: !promos[i].active });
+  else if (confirm('ลบโปรโมชั่นนี้?')) remove('promos', promos[i].code);
 });
 
 // ตั้งค่าร้าน
 const FIELDS = { sBase:'base', sKm:'km', sFlat:'flat', sLat:'lat', sLng:'lng', sBank:'bank' };
-for (const id in FIELDS) $(id).value = settings[FIELDS[id]];
+function fillSettings() { for (const id in FIELDS) $(id).value = settings[FIELDS[id]]; }
 $('settingsForm').addEventListener('submit', e => {
   e.preventDefault();
-  for (const id in FIELDS) settings[FIELDS[id]] = id === 'sBank' ? $(id).value.trim() : Number($(id).value);
-  if (store('sweetSliceSettings', settings)) alert('บันทึกแล้ว');
-  if (map) { map.remove(); map = null; marker = null; pin = null; }
-  renderCart();
+  const data = {};
+  for (const id in FIELDS) data[FIELDS[id]] = id === 'sBank' ? $(id).value.trim() : Number($(id).value);
+  db.collection('settings').doc('shop').set(data).then(() => alert('บันทึกแล้ว')).catch(fail);
 });
 
-// อัปเดตเมื่อมีการเปลี่ยนข้อมูลจากอีกแท็บ
-window.addEventListener('storage', () => {
-  menu = load('sweetSliceMenu', SAMPLE_MENU);
-  promos = load('sweetSlicePromos', SAMPLE_PROMOS);
-  orders = load('sweetSliceOrders', []);
-  settings = load('sweetSliceSettings', SAMPLE_SETTINGS);
-  renderShop(); renderCart(); renderAdmin();
+// ===== ข้อมูลเรียลไทม์จาก Firestore =====
+const renderAll = () => { renderShop(); renderCart(); renderAdmin(); };
+db.collection('menu').onSnapshot(s => { menu = s.docs.map(d => d.data()).sort((a, b) => a.id - b.id); renderAll(); }, fail);
+db.collection('promos').onSnapshot(s => { promos = s.docs.map(d => d.data()); renderAll(); }, fail);
+db.collection('settings').doc('shop').onSnapshot(d => {
+  if (d.exists) settings = d.data();
+  if (map) { map.remove(); map = null; marker = null; pin = null; }
+  fillSettings(); renderCart();
+  if ($('cartModal').classList.contains('show')) { setupMap(); renderCart(); }
+}, fail);
+
+// ลูกค้าเป็นคนส่งออเดอร์เข้ามา จึงต้องกรองข้อมูลก่อนแสดง (กันโค้ดแฝง)
+const num = v => Number(v) || 0;
+const cleanOrder = o => ({ ...o, id:num(o.id), total:num(o.total), discount:num(o.discount), delivery:num(o.delivery),
+  status: Object.hasOwn(STATUS, o.status) ? o.status : 'ใหม่',
+  lines: (o.lines || []).map(l => ({ name:l.name, qty:num(l.qty) })) });
+
+// ใส่ข้อมูลตัวอย่างครั้งแรกเมื่อแอดมินเข้าระบบ
+async function seed() {
+  const shop = db.collection('settings').doc('shop');
+  if ((await shop.get()).exists) return;
+  const batch = db.batch();
+  SAMPLE_MENU.forEach(m => batch.set(db.collection('menu').doc(String(m.id)), m));
+  SAMPLE_PROMOS.forEach(p => batch.set(db.collection('promos').doc(p.code), p));
+  batch.set(shop, SAMPLE_SETTINGS);
+  await batch.commit();
+}
+
+auth.onAuthStateChanged(user => {
+  isAdmin = !!user;
+  if (stopOrders) { stopOrders(); stopOrders = null; }
+  orders = [];
+  if (user) {
+    stopOrders = db.collection('orders').orderBy('id', 'desc').onSnapshot(
+      s => { orders = s.docs.map(d => cleanOrder(d.data())); renderAdmin(); seed().catch(fail); },
+      () => { alert('บัญชีนี้ไม่มีสิทธิ์แอดมิน'); auth.signOut(); });
+  }
+  showMode(); renderAll();
 });
 
 // ===== เริ่มทำงาน =====
